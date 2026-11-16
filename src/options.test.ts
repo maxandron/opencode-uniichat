@@ -41,9 +41,9 @@ describe("options", () => {
   test("configure sets the engine's process-wide settings", () => {
     const saved = { chat: { ...CHAT_BUDGET }, comp: { ...COMPACTION_BUDGET }, compaction: { ...COMPACTION }, slots: QUEUE.slots };
     try {
-      configure(parse({ view: { chat: { high: 2000, low: 1000 } }, compaction: { timeoutMs: 1000, tries: 2, concurrency: 3 } }));
+      configure(parse({ view: { chat: { high: 2000, low: 1000 } }, compaction: { timeoutMs: 1000, tries: 2, turnWaitMs: 5000, concurrency: 3 } }));
       expect(CHAT_BUDGET).toEqual({ high: 2000, low: 1000 });
-      expect(COMPACTION).toEqual({ timeoutMs: 1000, tries: 2 });
+      expect(COMPACTION).toEqual({ timeoutMs: 1000, tries: 2, turnWaitMs: 5000 });
       expect(QUEUE.slots).toBe(3);
     } finally {
       Object.assign(CHAT_BUDGET, saved.chat);

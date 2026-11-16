@@ -88,6 +88,8 @@ Default configuration (`opencode.jsonc`):
           "timeoutMs": 240000,
           // Maximum attempts per node in the "Too long" retry loop, and empty replies before a node uses its source clipped.
           "tries": 5,
+          // How long a turn waits for summaries before it goes on with the rest not summarized yet, in milliseconds.
+          "turnWaitMs": 600000,
           // Maximum simultaneous compaction calls.
           "concurrency": 8
         },

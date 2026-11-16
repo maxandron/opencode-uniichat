@@ -27,6 +27,8 @@ export const Schema = z.strictObject({
     timeoutMs: positive.default(4 * 60_000),
     /** Tries per node in the recipe's "Too long" loop. */
     tries: positive.default(5),
+    /** How long a turn waits for summaries before it goes on with lines not summarized yet. */
+    turnWaitMs: positive.default(10 * 60_000),
     /** Compaction calls in flight at once. */
     concurrency: positive.default(8),
   }).prefault({}),
@@ -90,5 +92,6 @@ export function configure(options: Options) {
   Object.assign(COMPACTION_BUDGET, options.view.compaction);
   COMPACTION.timeoutMs = options.compaction.timeoutMs;
   COMPACTION.tries = options.compaction.tries;
+  COMPACTION.turnWaitMs = options.compaction.turnWaitMs;
   QUEUE.slots = options.compaction.concurrency;
 }

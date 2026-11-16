@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin/effect";
 import { Message, type SystemPart } from "@opencode/ai/effect";
 import { Session } from "@opencode/schema/session";
-import { Data, Deferred, Effect } from "effect";
+import { Cause, Data, Deferred, Effect } from "effect";
 
 // Model calls of UniiChat's own (compactions and /btw memory lookups) go through OpenCode, with the
 // user's own providers and credentials. OpenCode lets a plugin set a request's system, messages and
@@ -30,6 +30,8 @@ export interface GenerateEvent {
   tools: Record<string, { description: string; input: unknown }>;
   options: Record<string, unknown>;
 }
+
+export const REMOVE_TIMEOUT_MS = 60_000;
 
 export const METADATA = { uniichat: "call" } as const;
 
@@ -63,9 +65,14 @@ export function make(ctx: Plugin.Context, { pending, known }: Registry = registr
     const entry = { call, applied: false };
     pending.set(session.id, entry);
     known.add(session.id);
+    // The delete runs on its own, bounded: a hung delete must not hold the call (ADR-0072).
     yield* Effect.addFinalizer(() => Effect.gen(function* () {
       pending.delete(session.id);
-      yield* ctx.session.remove({ sessionID: session.id }).pipe(Effect.ignore);
+      yield* Effect.forkDetach(ctx.session.remove({ sessionID: session.id }).pipe(
+        Effect.timeout(REMOVE_TIMEOUT_MS),
+        Effect.tapCause((cause) => Effect.logWarning(`UniiChat could not remove its call session ${session.id}: ${Cause.pretty(cause)}`)),
+        Effect.ignore,
+      ));
     }));
     const started = call.started;
     // Only while this call runs, and only for its provider: OpenCode wraps every request to a

@@ -79,3 +79,4 @@ A new decision gets the next number; a changed decision gets a new record, and t
 | [0069](0069-clipped-summaries-retry-later.md) | A clipped summary is rebuilt automatically a while later | Superseded by [0070](0070-no-text-retried-like-an-error.md) |
 | [0070](0070-no-text-retried-like-an-error.md) | A no-text reply is retried like an error | Accepted |
 | [0071](0071-forks-take-over-memory.md) | A fork takes over its source's memory | Accepted |
+| [0072](0072-deadlines-do-not-wait-for-cleanup.md) | Deadlines do not wait for cleanup | Accepted |

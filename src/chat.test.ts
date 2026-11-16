@@ -354,6 +354,44 @@ test("a hung compaction call times out and is retried instead of blocking awaitS
   }).pipe(Effect.provide(TestClock.layer())));
 });
 
+test("a hung call whose cleanup never ends still times out (ADR-0072)", async () => {
+  await run(Effect.gen(function* () {
+    let calls = 0;
+    const hung = Effect.never.pipe(Effect.ensuring(Effect.never), Effect.uninterruptible);
+    const chat = yield* Chat.open(temp(), deps(() => ++calls === 1 ? hung : Effect.succeed(output("summary"))));
+    yield* ready(chat);
+    yield* chat.log([item(0, "L".repeat(600))]);
+    const wait = yield* Effect.forkChild(chat.awaitSummarized());
+    yield* flush;
+    yield* TestClock.adjust(COMPACTION.timeoutMs);
+    yield* flush;
+    expect(chat.status().failed).toBe(1);
+    expect(chat.status().lastError).toContain("timed out");
+    yield* TestClock.adjust(1000);
+    yield* Fiber.join(wait);
+    expect(calls).toBe(2);
+    expect(chat.status().pending).toBe(0);
+  }).pipe(Effect.provide(TestClock.layer())));
+});
+
+test("a turn waits for summaries at most turnWaitMs, then goes on with lines not summarized yet (ADR-0072)", async () => {
+  await run(Effect.gen(function* () {
+    const chat = yield* Chat.open(temp(), deps(() => Effect.never.pipe(Effect.ensuring(Effect.never), Effect.uninterruptible)));
+    yield* ready(chat);
+    yield* chat.log([item(0, "L".repeat(600))]);
+    let returned = false;
+    const wait = yield* Effect.forkChild(chat.awaitSummarized().pipe(Effect.tap(() => Effect.sync(() => { returned = true; }))));
+    yield* flush;
+    yield* TestClock.adjust(COMPACTION.turnWaitMs - 1);
+    yield* flush;
+    expect(returned).toBe(false);
+    yield* TestClock.adjust(1);
+    yield* Fiber.join(wait);
+    expect(chat.status().lastError).toContain("went on after waiting");
+    expect(chat.renderView().tail).toContain("not summarized yet");
+  }).pipe(Effect.provide(TestClock.layer())));
+});
+
 test("retry backoff doubles and caps at thirty seconds", async () => {
   await run(Effect.gen(function* () {
     let calls = 0;

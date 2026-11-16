@@ -44,6 +44,7 @@ describe("transport", () => {
     expect(await Effect.runPromise(transport.run({ ...call, started }))).toBe(" line ");
     expect(h.created).toEqual([expect.objectContaining({ parentID: "ses_chat", model: { providerID: "anthropic", id: "claude-haiku-9" } })]);
     expect(h.prompts).toEqual(["UniiChat call ses_tmp"]);
+    await Bun.sleep(0); // the delete runs on its own
     expect(h.removed).toEqual(["ses_tmp"]);
     expect(h.seen[0]!.system).toEqual([{ type: "text", text: "unii" }]);
     expect(Object.keys(h.seen[0]!.tools)).toEqual(["zoom", "read"]);
@@ -69,7 +70,17 @@ describe("transport", () => {
     expect(Exit.isFailure(exit)).toBe(true);
     expect(String(exit)).toContain("went out without its request");
     expect(h.seen[0]!.system).toEqual([{ type: "text", text: "opencode" }]);
+    await Bun.sleep(0);
     expect(h.removed).toEqual(["ses_tmp"]);
+  });
+
+  test("a session delete that never ends does not hold the call", async () => {
+    const h = host();
+    (h.ctx as { session: { remove: unknown } }).session.remove = () => Effect.never;
+    const transport = make(h.ctx, fresh());
+    h.hooks.add((event) => { transport.apply(event); });
+    const result = await Promise.race([Effect.runPromise(transport.run(call)), Bun.sleep(1000).then(() => "hung")]);
+    expect(result).toBe(" line ");
   });
 
   test("a call made by a disposed instance is applied by the live instance's hook, across module copies", async () => {

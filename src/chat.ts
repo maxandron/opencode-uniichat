@@ -1,4 +1,4 @@
-import { Cause, Data, Deferred, Effect, Exit, Semaphore } from "effect";
+import { Cause, Data, Deferred, Effect, Exit, Fiber, Option, Semaphore } from "effect";
 import type * as compactor from "./compactor.ts";
 import * as record from "./record.ts";
 import * as tree from "./tree.ts";
@@ -30,8 +30,28 @@ type Usage = { calls: number; ms: number };
 const emptyUsage = (): Usage => ({ calls: 0, ms: 0 });
 // A compaction call that hangs (no response, stalled stream) must not block awaitSummarized forever.
 // `tries` bounds the recipe's "Too long" loop and the empty replies before a node is clipped
-// (ADR-0070). Both are set from the plugin options.
-export const COMPACTION = { timeoutMs: 4 * 60_000, tries: 5 };
+// (ADR-0070). `turnWaitMs` bounds how long a turn waits for summaries (ADR-0072). All are set from
+// the plugin options.
+export const COMPACTION = { timeoutMs: 4 * 60_000, tries: 5, turnWaitMs: 10 * 60_000 };
+
+/**
+ * `self`, or `orElse` once `ms` pass, without waiting for `self` to stop: Effect's own timeout
+ * returns only after the loser's interruption ends, and a finalizer that never ends (a hung session
+ * delete, say) would hold it forever. The loser is interrupted in the background (ADR-0072).
+ */
+export function cutLoose<A, E, B, E2>(self: Effect.Effect<A, E>, ms: number, orElse: () => Effect.Effect<B, E2>): Effect.Effect<A | B, E | E2> {
+  return Effect.uninterruptibleMask((restore) => Effect.gen(function* () {
+    const fiber = yield* Effect.forkDetach(Effect.interruptible(self));
+    const stop = Effect.forkDetach(Fiber.interrupt(fiber)).pipe(Effect.asVoid);
+    const done = yield* restore(Effect.raceFirst(
+      Fiber.await(fiber).pipe(Effect.map(Option.some)),
+      Effect.sleep(ms).pipe(Effect.as(Option.none())),
+    )).pipe(Effect.onInterrupt(() => stop));
+    if (Option.isSome(done)) return yield* done.value;
+    yield* stop;
+    return yield* restore(orElse());
+  }));
+}
 const key = (ref: tree.Ref) => `${ref[0]}:${ref[1]}`;
 function extension(mime: string): string {
   const type = mime.split(";")[0]!.trim().toLowerCase();
@@ -280,13 +300,15 @@ export class Chat {
       const started = yield* Deferred.make<void>();
       let rendered: ReturnType<typeof view.blocks>;
       let registration: { lines: string[]; started: Deferred.Deferred<void> };
+      // Writes waited on for a whole call's time without starting: their cache is not worth more waiting.
+      const passed = new Set<{ lines: string[]; started: Deferred.Deferred<void> }>();
       while (true) {
         const lines = view.contextFor(self.comp, ref, self.lookup).map((r) => view.renderLine(r, self.lookup(...r)));
         rendered = view.blocks(lines);
         const markLines = lines.slice(0, rendered.blocks.length * 4);
-        const blocker = [...self.writes].find((write) => !Deferred.isDoneUnsafe(write.started) && isPrefix(write.lines, markLines));
+        const blocker = [...self.writes].find((write) => !passed.has(write) && !Deferred.isDoneUnsafe(write.started) && isPrefix(write.lines, markLines));
         if (blocker) {
-          yield* Deferred.await(blocker.started);
+          yield* cutLoose(Deferred.await(blocker.started), COMPACTION.timeoutMs, () => Effect.sync(() => { passed.add(blocker); }));
           continue;
         }
         // Do not yield between the prefix check and registration.
@@ -304,13 +326,11 @@ export class Chat {
       return yield* Effect.gen(function* () {
         let shortest: string | undefined;
         for (let attempt = 0; attempt < COMPACTION.tries; attempt++) {
-          const result = yield* self.deps.compact({ system, tools, turns, ...(attempt === 0 ? { started } : {}) }).pipe(
-            Effect.timeoutOrElse({
-              duration: COMPACTION.timeoutMs,
-              orElse: () => Effect.fail(new ChatError({ message: `Compaction call timed out after ${COMPACTION.timeoutMs / 1000}s` })),
-            }),
-            Effect.exit,
-          );
+          const result = yield* cutLoose(
+            self.deps.compact({ system, tools, turns, ...(attempt === 0 ? { started } : {}) }),
+            COMPACTION.timeoutMs,
+            () => Effect.fail(new ChatError({ message: `Compaction call timed out after ${COMPACTION.timeoutMs / 1000}s` })),
+          ).pipe(Effect.exit);
           // Release the wait even when a test adapter or failed transport has no headers.
           if (attempt === 0) yield* Deferred.succeed(started, undefined);
           if (Exit.isFailure(result)) {
@@ -545,10 +565,24 @@ export class Chat {
     })));
   }
 
+  /**
+   * Wait until every record logged so far is summarized, or `COMPACTION.turnWaitMs` passes: then the
+   * turn goes on with the view as it stands, unbuilt lines shown as not summarized yet (ADR-0072).
+   */
   awaitSummarized() {
     const self = this;
+    const T = this.T;
+    return cutLoose(this.untilSummarized(T), COMPACTION.turnWaitMs, () => Effect.gen(function* () {
+      if (self.queue.waitDone(T)) return;
+      const message = `UniiChat went on after waiting ${Math.round(COMPACTION.turnWaitMs / 1000)}s for summaries (${self.queue.inFlight.size} running, ${self.queue.failedNodes.size} failed); the view shows the rest as not summarized yet`;
+      self.lastError = message;
+      yield* Effect.logWarning(message);
+    }));
+  }
+
+  private untilSummarized(T: number) {
+    const self = this;
     return Effect.gen(function* () {
-      const T = self.T;
       let delay = 1000;
       yield* self.mutex.withPermits(1)(self.pump());
       // A closed chat never finishes; its caller gets the view as it stands.
