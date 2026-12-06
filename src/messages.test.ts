@@ -38,7 +38,7 @@ test("an attachment OpenCode made goes back to OpenCode in its own classes", () 
 });
 
 test("an attachment the plugin rebuilt is moved to OpenCode's asset class", () => {
-  const ours = { role: "user" as const, content: [Message.media(Media.base64(png.data, png.mediaType))] };
+  const ours = { role: "user" as const, content: [{ type: "media" as const, media: Media.base64(png.data, png.mediaType) }] };
   const [out] = [ours].map(hostMessages(host)) as unknown as HostUser[];
   expect(out).toBeInstanceOf(HostUser);
   expect((out!.content[0]!.media as HostAsset).source).toEqual(png);
@@ -62,7 +62,7 @@ test("a role OpenCode sent none of falls back to the plugin's own class", () => 
 
 test("with no OpenCode messages to learn from, the plugin's own classes are used", () => {
   const out = [
-    { role: "user" as const, content: [Message.media(Media.base64(png.data, png.mediaType))] },
+    { role: "user" as const, content: [{ type: "media" as const, media: Media.base64(png.data, png.mediaType) }] },
     { role: "assistant" as const, content: [{ type: "text" as const, text: "reply" }] },
   ].map(hostMessages([]));
   expect(out[0]).toBeInstanceOf(UserMessage);

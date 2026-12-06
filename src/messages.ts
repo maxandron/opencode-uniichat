@@ -30,6 +30,9 @@ const attached = (file: File, label: string, name: string | undefined, body: str
   ].filter((line): line is string => line !== undefined).join("\n")}`,
 });
 
+// Plain parts: OpenCode 2.4.5 turned Message.text into a reader and dropped Message.media.
+const textPart = (text: string): ContentPart => ({ type: "text", text });
+
 const attachment = (file: File): ContentPart[] => {
   const uri = file.source.type === "uri" ? file.source.uri : undefined;
   if (file.mime === "text/plain") {
@@ -45,7 +48,7 @@ const attachment = (file: File): ContentPart[] => {
       media: Media.base64(file.data, file.mime),
       filename: file.name,
     } as ContentPart;
-    return [...(at === undefined ? [] : [Message.text(`Attached file: ${at}`)]), media];
+    return [...(at === undefined ? [] : [textPart(`Attached file: ${at}`)]), media];
   }
   return [];
 };
@@ -157,8 +160,8 @@ function toMessage(row: Row, model: ModelRef, key: string): Message[] {
       return [Message.make({ id: row.id, role: "user", content: `The working directory has been changed to ${row.location.directory}.` })];
     case "user": {
       const content = [
-        ...(row.skills ?? []).flatMap((skill) => skill.text === undefined ? [] : [Message.text(skill.text)]),
-        ...(row.text === "" ? [] : [Message.text(row.text)]),
+        ...(row.skills ?? []).flatMap((skill) => skill.text === undefined ? [] : [textPart(skill.text)]),
+        ...(row.text === "" ? [] : [textPart(row.text)]),
         ...attachments(row.files ?? []),
       ];
       if (content.length === 0) return [];

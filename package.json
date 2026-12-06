@@ -33,10 +33,10 @@
     "test": "bun test src"
   },
   "dependencies": {
-    "@opencode/ai": "^2.4.0",
-    "@opencode/client": "^2.4.0",
-    "@opencode/schema": "^2.4.0",
-    "@opencode/util": "^2.4.0",
+    "@opencode/ai": "^2.4.5",
+    "@opencode/client": "^2.4.5",
+    "@opencode/schema": "^2.4.5",
+    "@opencode/util": "^2.4.5",
     "zod": "^4.0.0"
   },
   "peerDependencies": {
@@ -52,7 +52,7 @@
     }
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.0",
+    "@opencode/plugin": "2.4.5",
     "@opentui/core": "0.9.8",
     "@opentui/solid": "0.9.8",
     "@types/bun": "^1.4.0",
