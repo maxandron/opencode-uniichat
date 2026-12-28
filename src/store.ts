@@ -69,6 +69,29 @@ function attempt<A>(op: string, path: string, f: () => A): Effect.Effect<A, Stor
   return Effect.try({ try: f, catch: (cause) => new StoreError({ op, path, cause }) });
 }
 
+/** How long a write waits for disk space: first retry after `firstMs`, doubling to `maxMs`, giving up after `totalMs`. */
+export const DISK_WAIT = { firstMs: 1000, maxMs: 30_000, totalMs: 10 * 60_000 };
+
+export const isDiskFull = (error: StoreError): boolean => {
+  const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOSPC" || code === "EDQUOT";
+};
+
+/**
+ * A write that waits out a full disk (ADR-0073): every write here is safe to repeat, since a torn line
+ * is skipped and the next append starts a fresh one, and temp files are removed before they are rewritten.
+ */
+function write<A>(op: string, path: string, f: () => A, waited = 0, delay = DISK_WAIT.firstMs): Effect.Effect<A, StoreError> {
+  return attempt(op, path, f).pipe(Effect.catch((error) => {
+    if (!isDiskFull(error) || waited >= DISK_WAIT.totalMs) return Effect.fail(error);
+    const ms = Math.min(delay, DISK_WAIT.totalMs - waited);
+    const warn = waited === 0
+      ? Effect.logWarning(`${error.message}; UniiChat retries for up to ${Math.round(DISK_WAIT.totalMs / 60_000)} minutes, free some disk space`)
+      : Effect.void;
+    return warn.pipe(Effect.andThen(Effect.sleep(ms)), Effect.andThen(write(op, path, f, waited + ms, Math.min(delay * 2, DISK_WAIT.maxMs))));
+  }));
+}
+
 function day(date: Date): string {
   if (!Number.isFinite(date.getTime())) throw new Error("Invalid record date");
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -255,15 +278,15 @@ export class Store {
   }
 
   appendRecord(rec: LogRecord): Effect.Effect<void, StoreError> {
-    return attempt("appendRecord", join(this.dir, "main"), () => append(join(this.dir, "main", `${day(new Date(rec.date))}.jsonl`), rec));
+    return write("appendRecord", join(this.dir, "main"), () => append(join(this.dir, "main", `${day(new Date(rec.date))}.jsonl`), rec));
   }
 
   appendNode(node: StoredNode): Effect.Effect<void, StoreError> {
-    return attempt("appendNode", join(this.dir, "tree"), () => append(join(this.dir, "tree", `${day(new Date())}.jsonl`), node));
+    return write("appendNode", join(this.dir, "tree"), () => append(join(this.dir, "tree", `${day(new Date())}.jsonl`), node));
   }
 
   saveViews(chat: readonly Ref[], comp: readonly Ref[], batch: Batch): Effect.Effect<void, StoreError> {
-    return attempt("saveViews", this.dir, () => {
+    return write("saveViews", this.dir, () => {
       snapshot(this.dir, [
         JSON.stringify(chat),
         JSON.stringify(comp),
@@ -359,13 +382,13 @@ export class Store {
 
   saveSystem(text: string): Effect.Effect<void, StoreError> {
     const path = join(this.dir, "system.txt");
-    return attempt("saveSystem", path, () => {
+    return write("saveSystem", path, () => {
       atomic(path, text);
     });
   }
 
   appendAgent(name: string, rec: LogRecord): Effect.Effect<void, StoreError> {
-    return attempt("appendAgent", join(this.dir, "agents"), () => {
+    return write("appendAgent", join(this.dir, "agents"), () => {
       safeName(name);
       append(join(this.dir, "agents", `${name}.jsonl`), rec);
     });
@@ -384,10 +407,17 @@ export class Store {
   }
 
   saveFile(name: string, data: Uint8Array): Effect.Effect<string, StoreError> {
-    return attempt("saveFile", join(this.dir, "files"), () => {
+    return write("saveFile", join(this.dir, "files"), () => {
       safeName(name);
-      const fd = fs.openSync(join(this.dir, "files", name), "wx", 0o600);
-      try { writeAll(fd, data); } finally { fs.closeSync(fd); }
+      const path = join(this.dir, "files", name);
+      const fd = fs.openSync(path, "wx", 0o600);
+      try { writeAll(fd, data); } catch (cause) {
+        // A partial file would pass for a saved one; remove it so the write can be repeated.
+        fs.closeSync(fd);
+        fs.rmSync(path, { force: true });
+        throw cause;
+      }
+      fs.closeSync(fd);
       return `files/${name}`;
     });
   }

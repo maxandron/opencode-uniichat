@@ -1,10 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { utf8Size, type LogRecord } from "./record.ts";
-import { Store } from "./store.ts";
+import { DISK_WAIT, Store } from "./store.ts";
 
 const run = Effect.runPromise;
 const temp = () => mkdtempSync(join(tmpdir(), "uniichat-store-"));
@@ -185,3 +186,63 @@ test("duplicate nodes from ambiguous writes load once and the first text wins", 
   await run(store.appendNode({ l: 1, i: 0, text: "parent", size: 6 }));
   expect((await run((await run(Store.open(dir))).load())).nodes).toEqual([first, { l: 1, i: 0, text: "parent", size: 6 }]);
 });
+
+// Writes that hit a full disk the first `times` calls, partway through, as a filling disk does.
+const diskFull = (times: number, code = "ENOSPC") => {
+  let left = times;
+  const original = fs.writeSync;
+  const write = original as (fd: number, data: Uint8Array, offset: number, length: number) => number;
+  const failing = (fd: number, data: Uint8Array, offset: number = 0, length: number = data.length - offset): number => {
+    if (left > 0) {
+      left--;
+      if (length > 1) write(fd, data, offset, Math.floor(length / 2));
+      throw Object.assign(new Error(`${code}: no space left on device, write`), { code });
+    }
+    return write(fd, data, offset, length);
+  };
+  return spyOn(fs, "writeSync").mockImplementation(failing as unknown as typeof fs.writeSync);
+};
+
+const quick = <A>(f: () => Promise<A>) => async () => {
+  const saved = { ...DISK_WAIT };
+  Object.assign(DISK_WAIT, { firstMs: 5, maxMs: 10, totalMs: 200 });
+  try { return await f(); } finally { Object.assign(DISK_WAIT, saved); }
+};
+
+test("writes wait out a full disk and leave the store loadable", quick(async () => {
+  const dir = temp();
+  const store = await run(Store.open(dir));
+  await run(store.appendRecord(record(0)));
+  const fault = diskFull(3);
+  try {
+    await run(store.appendRecord(record(1)));
+    await run(store.saveViews([[0, 0], [0, 1]], [[0, 0], [0, 1]], { chat: false, compaction: false }));
+    await run(store.appendNode({ l: 1, i: 0, text: "pair", size: 4 }));
+  } finally { fault.mockRestore(); }
+  const loaded = await run((await run(Store.open(dir))).load());
+  expect(loaded.records.map((rec) => rec.i)).toEqual([0, 1]);
+  expect(loaded.view).toEqual([[0, 0], [0, 1]]);
+  expect(loaded.nodes).toEqual([{ l: 1, i: 0, text: "pair", size: 4 }]);
+  expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+}));
+
+test("a file cut short by a full disk is not kept as saved", quick(async () => {
+  const dir = temp();
+  const store = await run(Store.open(dir));
+  const fault = diskFull(1, "EDQUOT");
+  try { await run(store.saveFile("a.bin", new Uint8Array([1, 2, 3, 4]))); } finally { fault.mockRestore(); }
+  expect([...readFileSync(join(dir, "files", "a.bin"))]).toEqual([1, 2, 3, 4]);
+}));
+
+test("a disk that stays full fails the write after the wait; other errors fail at once", quick(async () => {
+  const dir = temp();
+  const store = await run(Store.open(dir));
+  let fault = diskFull(1_000);
+  const started = Date.now();
+  try { expect((await run(Effect.result(store.appendRecord(record(0)))))._tag).toBe("Failure"); } finally { fault.mockRestore(); }
+  expect(Date.now() - started).toBeGreaterThanOrEqual(DISK_WAIT.totalMs);
+  fault = diskFull(1_000, "EIO");
+  const quickFail = Date.now();
+  try { expect((await run(Effect.result(store.appendRecord(record(0)))))._tag).toBe("Failure"); } finally { fault.mockRestore(); }
+  expect(Date.now() - quickFail).toBeLessThan(DISK_WAIT.firstMs * 4);
+}));
