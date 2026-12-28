@@ -1,6 +1,6 @@
 {
   "name": "opencode-uniichat",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "description": "UniiChat for OpenCode v2: a compacted, tree-structured memory in place of the growing transcript, after Victor Taelin's UniiChat recipe.",
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,7 @@
     "./server": "./src/index.ts",
     "./tui": "./dist/tui.js",
     "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "oc-plugin": ["server", "tui"],
   "files": [
@@ -22,25 +22,25 @@
     "src/*.tsx",
     "!src/*.test.ts",
     "dist/tui.js",
-    "dist/gui-experimental.cjs",
+    "gui/plugin.toml",
+    "gui/init.tsx",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
     "build:tui": "bun scripts/build-tui.ts",
-    "build:gui": "vite build",
-    "check": "tsc --noEmit -p tsconfig.json && bun scripts/build-tui.ts --check",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p gui/tsconfig.json && bun scripts/build-tui.ts --check",
     "test": "bun test src"
   },
   "dependencies": {
-    "@opencode/ai": "^2.4.5",
-    "@opencode/client": "^2.4.5",
-    "@opencode/schema": "^2.4.5",
-    "@opencode/util": "^2.4.5",
+    "@opencode/ai": "^2.6.7",
+    "@opencode/client": "^2.6.7",
+    "@opencode/schema": "^2.6.7",
+    "@opencode/util": "^2.6.7",
     "zod": "^4.0.0"
   },
   "peerDependencies": {
-    "@opencode/plugin": "^2.4.0",
+    "@opencode/plugin": "^2.6.0",
     "effect": "^4.1.0"
   },
   "peerDependenciesMeta": {
@@ -52,15 +52,13 @@
     }
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.5",
+    "@opencode/plugin": "2.6.7",
     "@opentui/core": "0.9.8",
     "@opentui/solid": "0.9.8",
     "@types/bun": "^1.4.0",
     "@types/node": "^24.12.2",
     "effect": "4.1.0",
     "solid-js": "1.9.12",
-    "typescript": "^5.8.2",
-    "vite": "^7",
-    "vite-plugin-solid": "^2.11"
+    "typescript": "^5.8.2"
   }
 }

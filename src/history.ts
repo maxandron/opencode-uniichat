@@ -1,6 +1,6 @@
 import type { Schema } from "effect";
 import type { SessionMessage } from "@opencode/schema/session-message";
-import type { ContentPart, Message, ProviderMetadata, SystemPart } from "@opencode/ai/effect";
+import type { ContentPart, Message, NativeMetadata, SystemPart } from "@opencode/ai/effect";
 import { failureNote } from "./prompts.ts";
 import { echoText, toolResultSrc, toolText, type Kind } from "./record.ts";
 
@@ -22,7 +22,7 @@ export interface RequestMessage {
   readonly id?: string;
   readonly role: Message["role"];
   readonly content: readonly ContentPart[];
-  readonly providerMetadata?: ProviderMetadata;
+  readonly native?: NativeMetadata;
 }
 export interface RequestInput {
   messages: readonly RequestMessage[];

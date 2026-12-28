@@ -1,7 +1,7 @@
 // Session rows -> model messages, for the part of a turn that a UniiChat stub compaction hid from
 // OpenCode's request. A port of OpenCode's `session/runner/to-llm-message.ts` (v2.1.0), which
 // plugins cannot import. Native provider checkpoints are left out: a turn cut by one still fails.
-import { Media, Message, ReasoningEfforts, ToolCallPart, ToolResultPart, type ContentPart, type ProviderMetadata } from "@opencode/ai/effect";
+import { Media, Message, ReasoningEfforts, ToolCallPart, ToolResultPart, type ContentPart, type NativeMetadata } from "@opencode/ai/effect";
 import { fileURLToPath } from "node:url";
 import type { RequestMessage, Row } from "./history.ts";
 
@@ -68,15 +68,15 @@ const attachments = (files: readonly File[]): ContentPart[] => {
   });
 };
 
-const meta = (key: string, state: Record<string, unknown> | undefined): ProviderMetadata | undefined =>
-  state === undefined ? undefined : { [key]: state } as ProviderMetadata;
+const meta = (key: string, state: Record<string, unknown> | undefined): NativeMetadata | undefined =>
+  state === undefined ? undefined : { [key]: state } as NativeMetadata;
 
 const toolInput = (tool: ToolPart) => {
   if (tool.state.status !== "streaming") return tool.state.input;
   try { return JSON.parse(tool.state.input as string); } catch { return tool.state.input; }
 };
 
-const toolResult = (tool: ToolPart, providerMetadata: ProviderMetadata | undefined) => {
+const toolResult = (tool: ToolPart, native: NativeMetadata | undefined) => {
   if (tool.state.status === "completed") {
     const content = tool.state.content;
     const single = content.length === 1 ? content[0] : undefined;
@@ -85,7 +85,7 @@ const toolResult = (tool: ToolPart, providerMetadata: ProviderMetadata | undefin
       name: tool.name,
       result: single?.type === "text" ? { type: "text" as const, value: single.text } : { type: "content" as const, value: content },
       providerExecuted: tool.executed,
-      providerMetadata,
+      native,
     } as Parameters<typeof ToolResultPart.make>[0]);
   }
   if (tool.state.status === "error") {
@@ -95,7 +95,7 @@ const toolResult = (tool: ToolPart, providerMetadata: ProviderMetadata | undefin
       result: { error: tool.state.error, content: tool.state.content ?? [] },
       resultType: "error",
       providerExecuted: tool.executed,
-      providerMetadata,
+      native,
     } as Parameters<typeof ToolResultPart.make>[0]);
   }
   return undefined;
@@ -107,9 +107,9 @@ const assistant = (message: AssistantRow, model: ModelRef, key: string): Message
   const reuse = sameModel && message.error === undefined;
   const interrupted = message.content.some((item) => item.type === "reasoning" && item.time !== undefined && item.time.completed === undefined);
   const content = message.content.flatMap((item): ContentPart[] => {
-    if (item.type === "text") return [{ type: "text", text: item.text, providerMetadata: reuse ? meta(key, item.native) : undefined } as ContentPart];
+    if (item.type === "text") return [{ type: "text", text: item.text, native: reuse ? meta(key, item.native) : undefined } as ContentPart];
     if (item.type === "reasoning") {
-      if (reuse && !interrupted) return [{ type: "reasoning", text: item.text, providerMetadata: meta(key, item.native) } as ContentPart];
+      if (reuse && !interrupted) return [{ type: "reasoning", text: item.text, native: meta(key, item.native) } as ContentPart];
       return item.text.length > 0 ? [{ type: message.error === undefined && !interrupted ? "reasoning" : "text", text: item.text } as ContentPart] : [];
     }
     if (item.type !== "tool") return [];
@@ -119,7 +119,7 @@ const assistant = (message: AssistantRow, model: ModelRef, key: string): Message
       name: item.name,
       input: toolInput(item),
       providerExecuted: item.executed,
-      providerMetadata: reuseTool ? meta(key, item.native) : undefined,
+      native: reuseTool ? meta(key, item.native) : undefined,
     } as Parameters<typeof ToolCallPart.make>[0]);
     if (item.executed !== true) return [call];
     const result = toolResult(item, sameProvider ? meta(key, item.native) : undefined);
@@ -128,7 +128,7 @@ const assistant = (message: AssistantRow, model: ModelRef, key: string): Message
   const meaningful = content.filter((part) => {
     if (part.type === "text") return part.text !== "";
     if (part.type !== "reasoning") return true;
-    return part.text !== "" || (part.providerMetadata !== undefined && Object.keys(part.providerMetadata).length > 0);
+    return part.text !== "" || (part.native !== undefined && Object.keys(part.native).length > 0);
   });
   const results = message.content
     .filter((item): item is ToolPart => item.type === "tool" && item.executed !== true)
@@ -193,7 +193,7 @@ export function toMessages(rows: readonly Row[], model: ModelRef, key: string = 
   return rows.flatMap((row) => toMessage(row, model, key));
 }
 
-type AssetClass = new (input: { source: Media.Asset["source"]; info?: Media.Asset["info"]; providerMetadata?: Media.Asset["providerMetadata"]; headers?: Media.Asset["headers"] }) => Media.Asset;
+type AssetClass = new (input: Media.Asset.Input) => Media.Asset;
 type MessageClass = new (input: RequestMessage) => Message;
 
 /**
@@ -215,8 +215,9 @@ export function hostMessages(host: readonly Message[]): (input: RequestMessage) 
     ...input,
     content: input.content.map((part) => {
       if (part.type !== "media" || (part.media as unknown) instanceof Asset) return part;
-      const { source, info, providerMetadata, headers } = part.media as Media.Asset;
-      return { ...part, media: new Asset({ source, info, providerMetadata, headers }) };
+      // Since @opencode/ai 2.5 an asset's download headers are private to its copy; ours carry none (base64 attachments).
+      const { source, info, native } = part.media as Media.Asset;
+      return { ...part, media: new Asset({ source, info, native }) };
     }),
   });
   const own = (input: RequestMessage) => Message.make(adopt(input, Media.Asset as unknown as AssetClass) as Message.Input);

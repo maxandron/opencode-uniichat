@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { AssistantMessage, Media, Message, ToolMessage, UserMessage } from "@opencode/ai/effect";
-import { hostMessages } from "./messages.ts";
+import { hostMessages, toMessages } from "./messages.ts";
+import type { Row } from "./history.ts";
 
 // Stands in for the `@opencode/ai` copy OpenCode runs (2.2.6 on): one class per role, all distinct
 // from the plugin's, each rejecting an attachment of another copy's asset class.
@@ -67,4 +68,20 @@ test("with no OpenCode messages to learn from, the plugin's own classes are used
   ].map(hostMessages([]));
   expect(out[0]).toBeInstanceOf(UserMessage);
   expect(out[1]).toBeInstanceOf(AssistantMessage);
+});
+
+test("the same model gets its own reasoning and text state back under `native`", () => {
+  const time = { created: 1700000000000, completed: 1700000000010 };
+  const model = { id: "claude-sonnet-4-5", providerID: "anthropic" };
+  const row = { type: "assistant", id: "msg_a", agent: "build", model, time, content: [
+    { type: "reasoning", text: "thought", native: { signature: "sig" }, time },
+    { type: "text", text: "reply", native: { id: "t1" } },
+  ] } as unknown as Row;
+  const [same] = toMessages([row], model);
+  expect(same!.content).toEqual([
+    expect.objectContaining({ type: "reasoning", text: "thought", native: { anthropic: { signature: "sig" } } }),
+    expect.objectContaining({ type: "text", text: "reply", native: { anthropic: { id: "t1" } } }),
+  ]);
+  const [other] = toMessages([row], { id: "gpt-6", providerID: "openai" });
+  expect(other!.content.every((part) => !("native" in part) || part.native === undefined)).toBe(true);
 });

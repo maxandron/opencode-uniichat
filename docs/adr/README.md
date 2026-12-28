@@ -70,7 +70,7 @@ A new decision gets the next number; a changed decision gets a new record, and t
 | [0060](0060-zoom-error-lists-roots.md) | A bad zoom lists the tree's roots | Accepted |
 | [0061](0061-subagent-note-explains-the-view.md) | The subagent note explains the view | Accepted |
 | [0062](0062-imports-block-the-first-turn.md) | Imported turns block the first turn | Accepted |
-| [0063](0063-desktop-frontend.md) | A desktop frontend beside the terminal UI | Accepted |
+| [0063](0063-desktop-frontend.md) | A desktop frontend beside the terminal UI | Superseded by [0074](0074-desktop-plugin-on-the-psychoscript-contract.md) |
 | [0064](0064-calls-shared-across-instances.md) | Calls in flight are shared across plugin instances, and fail closed | Accepted |
 | [0065](0065-repair-command.md) | `/unii repair` rebuilds damaged summaries in place | Accepted |
 | [0066](0066-update-notice.md) | Show the version and a newer one, but do not update | Accepted |
@@ -80,3 +80,5 @@ A new decision gets the next number; a changed decision gets a new record, and t
 | [0070](0070-no-text-retried-like-an-error.md) | A no-text reply is retried like an error | Accepted |
 | [0071](0071-forks-take-over-memory.md) | A fork takes over its source's memory | Accepted |
 | [0072](0072-deadlines-do-not-wait-for-cleanup.md) | Deadlines do not wait for cleanup | Accepted |
+| [0073](0073-a-full-disk-is-waited-out.md) | A full disk is waited out | Accepted |
+| [0074](0074-desktop-plugin-on-the-psychoscript-contract.md) | The Desktop frontend is a Psychoscript plugin | Accepted |

@@ -23,7 +23,7 @@ Memory is stored under `<OpenCode data dir>/uniichat/<sessionID>/`, normally `~/
 
 ## Install
 
-The current source needs OpenCode v2.4 or later. Tagged v0.2.13–v0.2.14 releases need v2.3; v0.2.4–v0.2.12 need v2.2; v0.2.1–v0.2.3 need v2.1; v0.2.0 and earlier need v2.0.
+The current source needs OpenCode v2.6 or later. Tagged v0.2.15–v0.2.16 releases need v2.4; v0.2.13–v0.2.14 need v2.3; v0.2.4–v0.2.12 need v2.2; v0.2.1–v0.2.3 need v2.1; v0.2.0 and earlier need v2.0.
 
 ```sh
 opencode plugin add github:maxandron/opencode-uniichat
@@ -47,19 +47,20 @@ Or add it by hand. The server part goes in `opencode.json(c)` and the terminal U
 - `/unii` opens the memory popup. It shows the status and the live view. Up/Down move, Enter or a click zooms into a line, and Esc goes back and then closes.
 - `/unii repair` rebuilds summaries damaged by a compaction bug (v0.2.3 and earlier with OpenCode 2.2): placeholder greetings ("What would you like me to do with UniiChat?") and clipped copies saved in place of a summary, plus the merges above them. They move to `repaired/<time>/tree.jsonl` in the chat's folder and are built again from the log, which the bug never touched. This costs a compaction call per summary, and the next prompt waits until the dropped messages are summarized again. The popup and sidebar show how many a session has.
 - When the model returns no text for a summary, UniiChat retries it like a failed call. Only after `compaction.tries` empty replies does it save the source clipped, which then counts for `/unii repair`.
+- When the disk is full, UniiChat's writes wait for space (up to 10 minutes, with one warning in the log) instead of failing the turn ([0073](docs/adr/0073-a-full-disk-is-waited-out.md)).
 - The sidebar shows whether UniiChat is on, `· compaction error (/unii)` when a compaction failed, `· N to repair (/unii repair)`, and `· vX available` when there is an update. The popup shows the details.
 
 The system prompt (with AGENTS.md, the skills list and the Code Mode catalog) is frozen at `/unii on`. To pick up edits, run `/unii off` and then `/unii on`.
 
 ### Desktop (experimental)
 
-The same package includes an OpenCode Desktop frontend. List it in your global `opencode.json(c)`; Desktop does not read `cli.json`. The server and terminal frontend stay available.
+The same package includes an OpenCode Desktop plugin (v2.6 or later). List it in your global `opencode.json(c)`; Desktop does not read `cli.json`. The server and terminal frontend stay available.
 
 Open **UniiChat memory** from the command palette, the session panel's **+** menu, the session header indicator, or `/unii`. The panel shows session status, context size, and the live memory view. Enable or turn off memory with its button, repair damaged summaries with **Repair**, select a record to zoom in, and use **Back** or **Esc** to zoom out. Subagent reports offer a link to their full transcript.
 
-The panel follows the displayed session, including sessions on remote servers where UniiChat is installed. Requests are cancelled when you switch sessions or close the panel. Desktop's plugin API is experimental and may change between OpenCode releases.
+The panel follows the displayed session, including sessions on remote servers where UniiChat is installed. It polls only while the panel or the header indicator shows. Desktop's plugin API is experimental and may change between OpenCode releases ([0074](docs/adr/0074-desktop-plugin-on-the-psychoscript-contract.md)).
 
-For local development, configure the **package root**, not its `src` directory, so Desktop can discover `./gui-experimental` in `package.json`. Run `bun run build:gui` (or `bun run build:gui --watch`) after GUI edits. Desktop reloads the rebuilt bundle without restarting the server. Both `dist/gui-experimental.cjs` and `dist/tui.js` ship prebuilt; installs need no build step.
+The Desktop plugin is the `gui/` folder (`plugin.toml` and `init.tsx`), which `./gui-experimental` in `package.json` points to. Desktop compiles it itself, so there is no build step. For local development, configure the **package root**, not its `src` directory. `bun run check` type-checks it against the contract.
 
 ## Options
 
