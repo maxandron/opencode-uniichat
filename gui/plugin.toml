@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "uniichat"
 name = "UniiChat"
-version = "0.2.17"
+version = "0.2.18"
 contract = "1.23"
 description = "Browse and control UniiChat's compacted session memory."
 entry = "init.tsx"

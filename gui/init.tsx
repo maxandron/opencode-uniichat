@@ -190,7 +190,7 @@ module.exports = plugin.defineWindow((ctx) => {
         <text size={11} color="text-weak" tabular>{id!}</text>
         <text size={11} color="text-weaker" tabular>{`+${n}`}</text>
       </col>
-      <text grow={1} wrap lineHeight={1.6}>{text!}</text>
+      <text grow={1} wrap lineHeight={20}>{text!}</text>
     </row>;
   }
 
@@ -199,7 +199,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if ("text" in level) {
       const agent = /^work: \[([^\]\s]+)\]/.exec(level.text)?.[1];
       return <col grow={1} scrollY gap={12}>
-        <text wrap selectable lineHeight={1.7}>{level.text}</text>
+        <text wrap selectable lineHeight={21}>{level.text}</text>
         {agent && <row><button size="small" text={`Open ${agent} transcript`} loading={m.busy} disabled={m.busy} onPress={() => void open(m, { name: agent })} /></row>}
       </col>;
     }
